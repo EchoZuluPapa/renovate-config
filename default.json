@@ -10,6 +10,9 @@
     "enabled": true
   },
   "osvVulnerabilityAlerts": true,
+  "pre-commit": {
+    "enabled": true
+  },
   "packageRules": [
     {
       "description": "Automerge minor and patch releases of this preset; major releases need a review",
