@@ -2,7 +2,7 @@
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: [
     // This repo uses its own preset, pinned to a release like any other repo.
-    "github>EchoZuluPapa/renovate-config#v1.1.0",
+    "github>EchoZuluPapa/renovate-config#v1.2.0",
     // Updates versions marked "# renovate: datasource=... depName=..." in the
     // workflows (the renovate-config-validator version).
     "customManagers:githubActionsVersions",
