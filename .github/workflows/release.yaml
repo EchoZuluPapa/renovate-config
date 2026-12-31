@@ -1,0 +1,98 @@
+---
+# When a PR that changed default.json is merged into main: bump the latest
+# vX.Y.Z tag by the PR's version label (major, minor or patch), create an
+# annotated tag on the merge commit, and publish a GitHub Release whose notes
+# are the PR description. The first release is v1.0.0.
+# Uses the built-in GITHUB_TOKEN; no personal access token is needed.
+name: Release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+# One release at a time, so two quick merges can't claim the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check whether the PR changed default.json
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files" --jq '.[].filename')
+          if grep -qx 'default.json' <<<"$files"; then
+            echo "preset=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "preset=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::default.json is unchanged: no release."
+          fi
+
+      - name: Check out the merge commit with all tags
+        if: steps.changes.outputs.preset == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Work out the next version
+        if: steps.changes.outputs.preset == 'true'
+        id: version
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          bump=$(jq -r '[.[] | select(. == "major" or . == "minor" or . == "patch")] | join(" ")' <<<"$LABELS")
+          if [ "$(wc -w <<<"$bump")" -ne 1 ]; then
+            echo "::error::Merged PR has no single version label (found: ${bump:-none}); the version-label check should have blocked it."
+            exit 1
+          fi
+          latest=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n1)
+          if [ -z "$latest" ]; then
+            next="v1.0.0" # first release, whatever the label
+          else
+            IFS=. read -r major minor patch <<<"${latest#v}"
+            case "$bump" in
+              major) next="v$((major + 1)).0.0" ;;
+              minor) next="v${major}.$((minor + 1)).0" ;;
+              patch) next="v${major}.${minor}.$((patch + 1))" ;;
+            esac
+          fi
+          echo "Latest: ${latest:-none}, bump: $bump, next: $next"
+          echo "tag=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Tag the merge commit
+        if: steps.changes.outputs.preset == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$SHA" -m "$TAG: $TITLE" -m "$PR_URL"
+          git push origin "refs/tags/$TAG"
+
+      - name: Publish the GitHub Release
+        if: steps.changes.outputs.preset == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          printf '%s\n\n---\n%s\n' "$BODY" "$PR_URL" > notes.md
+          gh release create "$TAG" --verify-tag --title "$TAG: $TITLE" --notes-file notes.md

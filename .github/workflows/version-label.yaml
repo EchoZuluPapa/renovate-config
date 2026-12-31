@@ -1,0 +1,80 @@
+---
+# Required check for PRs into main (ruleset "Main"). It runs on every PR and
+# decides inside the job whether anything is needed, so it never sits pending.
+# When default.json (the preset) changes, the PR must have:
+#   - exactly one of the labels major, minor, patch (the version bump), and
+#   - a description, which becomes the GitHub Release notes,
+# and default.json must pass renovate-config-validator.
+name: Version label
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: version-label-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=npm depName=renovate
+  RENOVATE_VERSION: "45.60.5"
+
+jobs:
+  version-label:
+    name: version-label
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check whether the PR changes default.json
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR}/files" --jq '.[].filename')
+          if grep -qx 'default.json' <<<"$files"; then
+            echo "preset=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "preset=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::default.json is unchanged: no version label or description needed."
+          fi
+
+      - name: Require exactly one version label and a description
+        if: steps.changes.outputs.preset == 'true'
+        env:
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          versions=$(jq -r '[.[] | select(. == "major" or . == "minor" or . == "patch")] | join(" ")' <<<"$LABELS")
+          count=$(wc -w <<<"$versions")
+          fail=0
+          if [ "$count" -ne 1 ]; then
+            echo "::error::default.json changed: add exactly one of the labels major, minor or patch (found: ${versions:-none})."
+            fail=1
+          fi
+          if [ -z "$(tr -d '[:space:]' <<<"${BODY:-}")" ]; then
+            echo "::error::default.json changed: write a PR description. It becomes the release notes."
+            fail=1
+          fi
+          [ "$fail" -eq 0 ] && echo "Version bump: $versions"
+          exit "$fail"
+
+      - name: Check out the PR
+        if: steps.changes.outputs.preset == 'true'
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js for renovate-config-validator
+        if: steps.changes.outputs.preset == 'true'
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+
+      - name: Validate default.json
+        if: steps.changes.outputs.preset == 'true'
+        run: npx --yes --package "renovate@${RENOVATE_VERSION}" renovate-config-validator --strict default.json
