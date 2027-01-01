@@ -33,4 +33,5 @@ When it merges, the `Release` workflow bumps the latest `vX.Y.Z` tag
 accordingly, creates an annotated tag on the merge commit and publishes a
 GitHub Release with the PR description as notes. PRs that don't change
 `default.json` need no label and create no release.
-\nQuestions or changes: open a PR.
+
+Questions or changes: open a PR.
