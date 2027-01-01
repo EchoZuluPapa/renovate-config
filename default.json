@@ -30,6 +30,31 @@
         "patch"
       ],
       "automerge": true
+    },
+    {
+      "description": "Automerge minor and patch updates of Ansible roles and collections (requirements.yml) once required checks pass; major updates need a review",
+      "matchManagers": [
+        "ansible-galaxy"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": true
+    },
+    {
+      "description": "Automerge minor and patch updates of Ansible itself and ansible-lint (pip packages, GitHub Action) once required checks pass; major updates need a review",
+      "matchPackageNames": [
+        "ansible",
+        "ansible-core",
+        "ansible-lint",
+        "ansible/ansible-lint"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": true
     }
   ]
 }
